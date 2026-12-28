@@ -18,7 +18,10 @@ use egui::{Align, Color32, CornerRadius, FontFamily, FontId, Id, Key, Layout, Po
 use std::collections::{HashMap, HashSet};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::Win32::Foundation::HWND;
+#[cfg(not(windows))]
+type HWND = ();
 
 #[path = "ui_glass.rs"]
 mod glass;
@@ -143,6 +146,7 @@ fn setup_fonts(ctx: &egui::Context) {
 
 /// Una letra de Windows, leída directo del archivo: Windows trae a la memoria solo los pedazos que
 /// se usan. Cargarlas enteras ocupaba unos 30 MB (la de los emojis es enorme y egui la duplica).
+#[cfg(windows)]
 fn system_font(path: &std::path::Path) -> Option<&'static [u8]> {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -176,6 +180,11 @@ fn system_font(path: &std::path::Path) -> Option<&'static [u8]> {
     };
     open.push((path.into(), bytes));
     Some(bytes)
+}
+
+#[cfg(not(windows))]
+fn system_font(_path: &std::path::Path) -> Option<&'static [u8]> {
+    None
 }
 
 fn setup_fonts_with(ctx: &egui::Context, custom: Option<(Vec<u8>, f32)>) {
@@ -781,16 +790,23 @@ impl Vivo {
     fn open_recordings(&mut self) {
         let dir = config::app_dir().join("grabaciones");
         let _ = std::fs::create_dir_all(&dir);
-        let w: Vec<u16> = dir.to_string_lossy().encode_utf16().chain(Some(0)).collect();
-        unsafe {
-            windows::Win32::UI::Shell::ShellExecuteW(
-                None,
-                windows::core::w!("open"),
-                windows::core::PCWSTR(w.as_ptr()),
-                None,
-                None,
-                windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
-            );
+        #[cfg(windows)]
+        {
+            let w: Vec<u16> = dir.to_string_lossy().encode_utf16().chain(Some(0)).collect();
+            unsafe {
+                windows::Win32::UI::Shell::ShellExecuteW(
+                    None,
+                    windows::core::w!("open"),
+                    windows::core::PCWSTR(w.as_ptr()),
+                    None,
+                    None,
+                    windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+                );
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
         }
     }
 
@@ -898,6 +914,7 @@ impl Vivo {
                     Ok(()) => {
                         self.save_now();
                         self.allow_close = true;
+                        #[cfg(windows)]
                         unsafe {
                             let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
                                 self.hwnd,
@@ -2515,6 +2532,7 @@ impl Vivo {
             self.open_recordings();
         }
         if ui.add(egui::Button::new(tr("Salir")).min_size(Vec2::new(w, 28.0))).clicked() {
+            #[cfg(windows)]
             unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
                     self.hwnd,
@@ -2627,6 +2645,7 @@ impl Vivo {
         let resp = ui.allocate_rect(avail, Sense::click_and_drag());
         let painter = ui.painter_at(avail);
         painter.rect_filled(rect, rr(0.0), Color32::BLACK);
+        #[cfg(windows)]
         painter.image(TextureId::User(1), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         let scale = w / BASE_W as f32;
         let to_screen = |x: f32, y: f32| Pos2::new(rect.left() + x * scale, rect.top() + y * scale);
@@ -3602,6 +3621,7 @@ impl Vivo {
                 1 => {
                     self.confirm_exit = false;
                     self.allow_close = true;
+                    #[cfg(windows)]
                     unsafe {
                         let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
                             self.hwnd,
@@ -3648,6 +3668,7 @@ impl Vivo {
                     }
                     ui.separator();
                     if ui.button(tr("Salir")).clicked() {
+                        #[cfg(windows)]
                         unsafe {
                             let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
                                 self.hwnd,
@@ -3867,7 +3888,10 @@ impl Vivo {
         self.tick_plugins(ctx);
         // Mientras jugás (WALD en segundo plano) la interfaz se redibuja poco, y si además el juego
         // la tapa no se dibuja nada: menos trabajo para la GPU que comparte con el juego.
+        #[cfg(windows)]
         let focused = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } == self.hwnd;
+        #[cfg(not(windows))]
+        let focused = true;
         let video = &self.engine.video;
         let busy = self.engine.is_live() || self.engine.is_recording() || video.vcam_watched.load(std::sync::atomic::Ordering::Relaxed);
         host.frame_ms = if focused { 33 } else { 250 };

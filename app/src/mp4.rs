@@ -202,6 +202,7 @@ fn video_durations(video: &mut Track, vts: &[u32]) {
 }
 
 /// Bytes libres en el disco donde está `path`.
+#[cfg(windows)]
 fn free_space(path: &str) -> Option<u64> {
     let dir = std::path::absolute(path).ok()?.parent()?.to_path_buf();
     let mut free = 0u64;
@@ -209,8 +210,14 @@ fn free_space(path: &str) -> Option<u64> {
     Some(free)
 }
 
+#[cfg(not(windows))]
+fn free_space(_path: &str) -> Option<u64> {
+    None
+}
+
 /// Borra lo que quedó a medio pasar si WALD se cerró de golpe (la grabación sigue en el .flv).
 pub fn clean_parts(dir: &std::path::Path) {
+    #[cfg(windows)]
     use std::os::windows::fs::OpenOptionsExt;
     for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = f.file_name().to_string_lossy().into_owned();
@@ -218,7 +225,10 @@ pub fn clean_parts(dir: &std::path::Path) {
             continue;
         }
         // Si otro WALD lo está escribiendo, no se puede abrir solo para nosotros y se deja.
+        #[cfg(windows)]
         let ours = std::fs::OpenOptions::new().write(true).share_mode(0).open(f.path()).is_ok();
+        #[cfg(not(windows))]
+        let ours = std::fs::OpenOptions::new().write(true).open(f.path()).is_ok();
         if ours && std::fs::remove_file(f.path()).is_ok() {
             log::info!("se borró una conversión que había quedado a medias: {name}");
         }

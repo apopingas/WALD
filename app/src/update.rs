@@ -235,6 +235,7 @@ pub fn apply(msi: &Path) -> Result<()> {
 }
 
 /// Último paso del programa: abre el instalador o el WALD nuevo.
+#[cfg(windows)]
 pub fn finish() {
     let r = match AFTER.lock().unwrap().take() {
         None => return,
@@ -248,20 +249,30 @@ pub fn finish() {
     }
 }
 
+#[cfg(not(windows))]
+pub fn finish() {}
+
 /// Al abrir: borra lo que quedó de una actualización anterior.
 pub fn clean() {
     let _ = std::fs::remove_dir_all(temp());
 }
 
+#[cfg(windows)]
 fn system32(name: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32").join(name)
 }
 
 /// ¿Esta carpeta es la que anotó el instalador?
+#[cfg(windows)]
 fn installed_in(dir: &Path) -> bool {
     use windows::Win32::System::Registry::HKEY_CURRENT_USER;
     let Some(p) = crate::optim::reg_get_str(HKEY_CURRENT_USER, "Software\\WALD", "Carpeta") else { return false };
     matches!((std::fs::canonicalize(p), std::fs::canonicalize(dir)), (Ok(a), Ok(b)) if a == b)
+}
+
+#[cfg(not(windows))]
+fn installed_in(_dir: &Path) -> bool {
+    false
 }
 
 /// Cambia el programa por el que trae el instalador. El anterior queda al lado como
@@ -291,6 +302,7 @@ fn swap(exe: &Path, msi: &Path) -> Result<()> {
 }
 
 /// Saca WALD.exe del instalador a `out`.
+#[cfg(windows)]
 fn extract(msi: &Path, out: &Path) -> Result<()> {
     use windows::core::{w, HSTRING, PCWSTR, PSTR};
     use windows::Win32::Devices::DeviceAndDriverInstallation::*;
@@ -343,6 +355,11 @@ fn extract(msi: &Path, out: &Path) -> Result<()> {
     r.context("no se pudo sacar el programa del instalador")?;
     ensure!(out.exists(), "el instalador no trae el programa");
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn extract(_msi: &Path, _out: &Path) -> Result<()> {
+    bail!("la instalación automática desde .msi es solo para Windows")
 }
 
 /// `--actualizar`: lo mismo que el botón, sin abrir la ventana.

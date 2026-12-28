@@ -1,27 +1,43 @@
 //! Aviso flotante «Clip guardado» que se ve aunque estés en el juego (ventana sin borde),
 //! más un sonidito. Es una ventana común de Windows, siempre arriba, que no roba el foco,
 //! no recibe clics y se cierra sola: no toca el juego.
+#[cfg(windows)]
 use std::sync::atomic::{AtomicIsize, Ordering};
+#[cfg(windows)]
 use windows::core::{w, PCWSTR};
+#[cfg(windows)]
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::*;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+#[cfg(windows)]
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+#[cfg(windows)]
 const W: i32 = 380;
+#[cfg(windows)]
 const H: i32 = 74;
 /// Distancia al borde de arriba cuando ya bajó.
+#[cfg(windows)]
 const TOP: i32 = 28;
+#[cfg(windows)]
 const SHOW_MS: f32 = 2800.0;
+#[cfg(windows)]
 const IN_MS: f32 = 320.0;
+#[cfg(windows)]
 const OUT_MS: f32 = 300.0;
+#[cfg(windows)]
 const ALPHA: f32 = 240.0;
 
 /// Aviso abierto ahora (para reemplazarlo si llega otro).
+#[cfg(windows)]
 static CURRENT: AtomicIsize = AtomicIsize::new(0);
 
 /// Muestra el aviso arriba al centro de la pantalla principal y hace sonar el «tic-tic».
+#[cfg(windows)]
 pub fn clip_saved(title: &str, detail: &str, sound: bool) {
     if sound {
         unsafe {
@@ -32,6 +48,12 @@ pub fn clip_saved(title: &str, detail: &str, sound: bool) {
     let _ = std::thread::Builder::new().name("aviso".into()).spawn(move || unsafe { show(&title, &detail) });
 }
 
+#[cfg(not(windows))]
+pub fn clip_saved(title: &str, detail: &str, _sound: bool) {
+    let _ = std::process::Command::new("notify-send").arg(title).arg(detail).spawn();
+}
+
+#[cfg(windows)]
 struct Texts {
     title: Vec<u16>,
     detail: Vec<u16>,
@@ -39,17 +61,20 @@ struct Texts {
     x: i32,
 }
 
+#[cfg(windows)]
 fn ease_out_cubic(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
 /// Pasa un poco del final y vuelve: da el efecto de «pop».
+#[cfg(windows)]
 fn ease_out_back(t: f32) -> f32 {
     let (c1, c3) = (1.70158, 2.70158);
     1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2)
 }
 
 /// Posición vertical, opacidad, escala de la tilde y parte de la barra que queda, según el tiempo.
+#[cfg(windows)]
 fn frame_at(ms: f32) -> (i32, u8, f32, f32) {
     let (y, a) = if ms < IN_MS {
         let e = ease_out_cubic(ms / IN_MS);
@@ -65,6 +90,7 @@ fn frame_at(ms: f32) -> (i32, u8, f32, f32) {
     (y.round() as i32, a.clamp(0.0, 255.0) as u8, pop, left)
 }
 
+#[cfg(windows)]
 unsafe fn show(title: &str, detail: &str) {
     let old = CURRENT.swap(0, Ordering::SeqCst);
     if old != 0 {
@@ -113,6 +139,7 @@ unsafe fn show(title: &str, detail: &str) {
     let _ = CURRENT.compare_exchange(hwnd.0 as isize, 0, Ordering::SeqCst, Ordering::SeqCst);
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_NCCREATE => {
@@ -168,6 +195,7 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
     }
 }
 
+#[cfg(windows)]
 unsafe fn paint(dc: HDC, texts: Option<&Texts>) {
     let rgb = |r: u8, g: u8, b: u8| COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16);
     let bg = CreateSolidBrush(rgb(20, 22, 30));
@@ -227,6 +255,7 @@ unsafe fn paint(dc: HDC, texts: Option<&Texts>) {
 }
 
 /// «Tic-tic» corto y agudo, distinto al de las alertas (armado en memoria, sin archivos).
+#[cfg(windows)]
 fn clip_sound() -> &'static [u8] {
     static WAV: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     WAV.get_or_init(|| {

@@ -18,6 +18,7 @@ impl Default for State {
 }
 
 /// Ejecutables de todos los procesos abiertos (en minúsculas).
+#[cfg(windows)]
 fn running_exes() -> HashSet<String> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
@@ -39,7 +40,24 @@ fn running_exes() -> HashSet<String> {
     out
 }
 
+#[cfg(not(windows))]
+fn running_exes() -> HashSet<String> {
+    let mut out = HashSet::new();
+    if let Ok(rd) = std::fs::read_dir("/proc") {
+        for e in rd.flatten() {
+            if let Ok(comm) = std::fs::read_to_string(e.path().join("comm")) {
+                let name = comm.trim().to_lowercase();
+                if !name.is_empty() {
+                    out.insert(name);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Ejecutable de la ventana que está adelante; None si es WALD o no hay ninguna.
+#[cfg(windows)]
 fn foreground_exe() -> Option<String> {
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     unsafe {
@@ -54,6 +72,11 @@ fn foreground_exe() -> Option<String> {
         }
         crate::sources::exe_of_pid(pid).map(|e| e.to_lowercase())
     }
+}
+
+#[cfg(not(windows))]
+fn foreground_exe() -> Option<String> {
+    None
 }
 
 impl Vivo {

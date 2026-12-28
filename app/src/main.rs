@@ -4,34 +4,74 @@
 //!
 //! Sin argumentos abre la interfaz. Con argumentos funciona por línea de comandos.
 
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[macro_use]
 mod i18n;
+#[cfg(windows)]
 mod alerts;
+#[cfg(not(windows))]
+#[path = "linux/alerts.rs"]
+mod alerts;
+#[cfg(windows)]
+mod browser;
+#[cfg(not(windows))]
+#[path = "linux/browser.rs"]
 mod browser;
 mod camara;
 mod kick_api;
 mod notify;
 mod obs;
+#[cfg(windows)]
 mod media;
+#[cfg(not(windows))]
+#[path = "linux/media.rs"]
+mod media;
+#[cfg(windows)]
 mod audio;
+#[cfg(not(windows))]
+#[path = "linux/audio.rs"]
+mod audio;
+#[cfg(windows)]
+mod capture;
+#[cfg(not(windows))]
+#[path = "linux/capture.rs"]
 mod capture;
 mod clock;
 mod config;
+#[cfg(windows)]
+mod encoder;
+#[cfg(not(windows))]
+#[path = "linux/encoder.rs"]
 mod encoder;
 mod engine;
 mod chat;
 mod flv;
 mod fx;
+#[cfg(windows)]
+mod optim;
+#[cfg(not(windows))]
+#[path = "linux/optim.rs"]
 mod optim;
 mod mp4;
+#[cfg(windows)]
 mod gfx;
+#[cfg(not(windows))]
+#[path = "linux/gfx.rs"]
+mod gfx;
+#[cfg(windows)]
+mod host;
+#[cfg(not(windows))]
+#[path = "linux/host.rs"]
 mod host;
 mod output;
 mod plugins;
 mod rtmp;
 mod scene;
+#[cfg(windows)]
+mod sources;
+#[cfg(not(windows))]
+#[path = "linux/sources.rs"]
 mod sources;
 mod ui;
 mod update;
@@ -41,10 +81,15 @@ use config::{Destination, Settings};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::Win32::Foundation::BOOL;
+#[cfg(windows)]
 use windows::Win32::Media::MediaFoundation::{MFStartup, MFSTARTUP_FULL, MF_VERSION};
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED};
+#[cfg(windows)]
 use windows::Win32::System::Console::{AttachConsole, SetConsoleCtrlHandler, SetConsoleOutputCP, ATTACH_PARENT_PROCESS};
+#[cfg(windows)]
 use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 
 const HELP: &str = "\
@@ -77,6 +122,7 @@ Ctrl+C para terminar en la línea de comandos.";
 
 static STOP: OnceLock<AtomicBool> = OnceLock::new();
 
+#[cfg(windows)]
 unsafe extern "system" fn on_ctrl_c(_: u32) -> BOOL {
     STOP.get_or_init(|| AtomicBool::new(false)).store(true, Ordering::SeqCst);
     true.into()
@@ -157,6 +203,7 @@ fn parse_cli(args: &[String]) -> Result<Cli> {
 }
 
 fn run_cli(cli: Cli) -> Result<()> {
+    #[cfg(windows)]
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         SetConsoleCtrlHandler(Some(on_ctrl_c), true)?;
@@ -225,6 +272,7 @@ fn run_cli(cli: Cli) -> Result<()> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let gui_mode = args.is_empty() || args.iter().all(|a| a == "--en-vivo");
+    #[cfg(windows)]
     unsafe {
         // Con argumentos se usa la consola desde la que se lanzó.
         if !gui_mode {
@@ -323,6 +371,7 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--listar") {
+        #[cfg(windows)]
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
@@ -346,8 +395,10 @@ fn main() {
         return;
     }
     let result = (|| -> Result<()> {
+        #[cfg(windows)]
         unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL).context("Media Foundation no está disponible")? };
         if gui_mode {
+            #[cfg(windows)]
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
             update::clean();
             ui::run(args.iter().any(|a| a == "--en-vivo"))
@@ -368,6 +419,17 @@ fn main() {
 
 /// Fecha y hora de la PC (el registro usa la hora universal; esto es para leerlo fácil).
 fn chrono_local() -> String {
-    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    format!("{:02}/{:02} {:02}:{:02}:{:02} hora de la PC", t.wDay, t.wMonth, t.wHour, t.wMinute, t.wSecond)
+    #[cfg(windows)]
+    {
+        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        format!("{:02}/{:02} {:02}:{:02}:{:02} hora de la PC", t.wDay, t.wMonth, t.wHour, t.wMinute, t.wSecond)
+    }
+    #[cfg(not(windows))]
+    {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        format!("unix:{secs}")
+    }
 }

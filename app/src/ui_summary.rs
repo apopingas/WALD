@@ -107,8 +107,16 @@ impl State {
 }
 
 fn now_label() -> String {
-    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    tf!("{}/{} a las {}:{}", format!("{:02}", t.wDay), format!("{:02}", t.wMonth), format!("{:02}", t.wHour), format!("{:02}", t.wMinute))
+    #[cfg(windows)]
+    {
+        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        tf!("{}/{} a las {}:{}", format!("{:02}", t.wDay), format!("{:02}", t.wMonth), format!("{:02}", t.wHour), format!("{:02}", t.wMinute))
+    }
+    #[cfg(not(windows))]
+    {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        format!("unix:{secs}")
+    }
 }
 
 pub(super) fn duration_label(secs: u64) -> String {

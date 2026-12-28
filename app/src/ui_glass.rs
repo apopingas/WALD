@@ -153,6 +153,7 @@ impl Vivo {
             for (i, (action, combo)) in self.settings.hotkeys.iter().enumerate() {
                 let id = i as i32 + 1;
                 if combo.is_empty() {
+                    #[cfg(windows)]
                     unsafe {
                         let _ = windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey(self.hwnd, id);
                     }

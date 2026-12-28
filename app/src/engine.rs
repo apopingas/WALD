@@ -16,10 +16,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::Win32::Foundation::FILETIME;
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+#[cfg(windows)]
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
+#[cfg(windows)]
 use windows::Win32::System::SystemInformation::GetLocalTime;
+#[cfg(windows)]
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
 /// Encoder y reparto de un lienzo: existe mientras algo lo usa.
@@ -101,10 +106,12 @@ pub struct Engine {
     last: Option<Sample>,
 }
 
+#[cfg(windows)]
 fn filetime(f: FILETIME) -> i64 {
     ((f.dwHighDateTime as i64) << 32) | f.dwLowDateTime as i64
 }
 
+#[cfg(windows)]
 fn cpu_time_hns() -> i64 {
     let (mut a, mut b, mut k, mut u) = Default::default();
     unsafe {
@@ -113,6 +120,12 @@ fn cpu_time_hns() -> i64 {
     filetime(k) + filetime(u)
 }
 
+#[cfg(not(windows))]
+fn cpu_time_hns() -> i64 {
+    0
+}
+
+#[cfg(windows)]
 pub fn memory_mb() -> (f64, f64) {
     let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
     let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
@@ -123,12 +136,29 @@ pub fn memory_mb() -> (f64, f64) {
     (c.PrivateUsage as f64 / mb, c.WorkingSetSize as f64 / mb)
 }
 
+#[cfg(not(windows))]
+pub fn memory_mb() -> (f64, f64) {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let mut rss_kb = 0.0;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            rss_kb = rest.split_whitespace().next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+            break;
+        }
+    }
+    let mb = rss_kb / 1024.0;
+    (mb, mb)
+}
+
 /// Los hilos que arman y codifican cada cuadro van por encima de lo normal: así no se
 /// atrasan cuando un juego usa toda la CPU (trabajan poco, no le sacan rendimiento).
 fn raise_priority() {
-    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
-    unsafe {
-        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
+        unsafe {
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+        }
     }
 }
 
@@ -139,35 +169,53 @@ fn raise_priority() {
 /// con subir los hilos del cuadro (ni con MMCSS): también esperan a los del driver de video, que
 /// están en este mismo proceso.
 fn set_high(on: bool) {
-    use windows::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS};
-    if let Err(e) = unsafe { SetPriorityClass(GetCurrentProcess(), if on { HIGH_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS }) } {
-        log::info!("prioridad del proceso: sin cambios ({e})");
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS};
+        if let Err(e) = unsafe { SetPriorityClass(GetCurrentProcess(), if on { HIGH_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS }) } {
+            log::info!("prioridad del proceso: sin cambios ({e})");
+        }
     }
+    #[cfg(not(windows))]
+    let _ = on;
 }
 
 /// Modo eficiencia de Windows (EcoQoS, la hojita del Administrador de tareas): con `on`, Windows
 /// le da a WALD lo que sobra de CPU y lo corre en los núcleos más lentos, así el juego tiene el
 /// procesador entero. Se usa solo sin transmitir ni grabar y con WALD en segundo plano.
 pub fn set_eco(on: bool) {
-    use windows::Win32::System::Threading::*;
-    let state = PROCESS_POWER_THROTTLING_STATE {
-        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-        StateMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 },
-    };
-    unsafe {
-        let _ = SetProcessInformation(
-            GetCurrentProcess(),
-            ProcessPowerThrottling,
-            &state as *const _ as *const core::ffi::c_void,
-            std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
-        );
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Threading::*;
+        let state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 },
+        };
+        unsafe {
+            let _ = SetProcessInformation(
+                GetCurrentProcess(),
+                ProcessPowerThrottling,
+                &state as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+            );
+        }
     }
+    #[cfg(not(windows))]
+    let _ = on;
 }
 
 fn stamp() -> String {
-    let t = unsafe { GetLocalTime() };
-    format!("{:04}{:02}{:02}-{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    #[cfg(windows)]
+    {
+        let t = unsafe { GetLocalTime() };
+        format!("{:04}{:02}{:02}-{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    }
+    #[cfg(not(windows))]
+    {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        format!("{secs}")
+    }
 }
 
 fn recording_path(prefix: &str, ext: &str) -> Result<String> {
@@ -316,6 +364,7 @@ impl Engine {
             };
             std::thread::Builder::new().name(name.into()).spawn(move || -> Result<()> {
                 raise_priority();
+                #[cfg(windows)]
                 unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
                 match encoder::VideoEncoder::new(&gpu, w, h, fps, kbps, q, lane != Lane::Clip) {
                     Ok(mut enc) => {

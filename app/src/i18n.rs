@@ -42,15 +42,39 @@ impl Lang {
         Lang::ALL.into_iter().find(|l| l.code().eq_ignore_ascii_case(c.trim()))
     }
 
-    /// El idioma de Windows, si es uno de los cuatro; si no, inglés.
+    /// El idioma del sistema, si es uno de los cuatro; si no, inglés.
     pub fn system() -> Lang {
-        // LANGID: los 10 bits de abajo son el idioma principal.
-        let id = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3ff;
-        match id {
-            0x0a => Lang::Es,
-            0x19 => Lang::Ru,
-            0x04 => Lang::Zh,
-            _ => Lang::En,
+        #[cfg(windows)]
+        {
+            // LANGID: los 10 bits de abajo son el idioma principal.
+            let id = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3ff;
+            match id {
+                0x0a => Lang::Es,
+                0x19 => Lang::Ru,
+                0x04 => Lang::Zh,
+                _ => Lang::En,
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+                if let Ok(v) = std::env::var(var) {
+                    let v = v.to_ascii_lowercase();
+                    if v.starts_with("es") {
+                        return Lang::Es;
+                    }
+                    if v.starts_with("ru") {
+                        return Lang::Ru;
+                    }
+                    if v.starts_with("zh") {
+                        return Lang::Zh;
+                    }
+                    if v.starts_with("en") {
+                        return Lang::En;
+                    }
+                }
+            }
+            Lang::En
         }
     }
 }

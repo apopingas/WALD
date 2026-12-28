@@ -6,16 +6,11 @@ license = "GPL-3.0-or-later"
 description = "Multistream nativo para Windows: un solo encode por hardware, varios destinos RTMP."
 
 [dependencies]
-# Fuente de navegador (WebView2). Misma versión de `windows` que el resto.
-webview2-com = "=0.33.0"
-windows-core = "=0.58.0"
 anyhow = "1"
 crossbeam-channel = "0.5"
 env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
 log = "0.4"
 native-tls = "=0.2.14"
-# schannel >= 0.1.28 usa raw-dylib, que la toolchain GNU no enlaza bien sin dlltool.
-schannel = "=0.1.27"
 egui = { version = "=0.31.1", default-features = false, features = ["default_fonts"] }
 gif = { version = "0.13", default-features = false, features = ["std"] }
 # Plugins de la comunidad: scripts encerrados (sin archivos, sin red, con tope de trabajo).
@@ -31,7 +26,17 @@ serde_json = "1"
 parking_lot_core = "=0.9.10"
 nnnoiseless = { version = "0.5", default-features = false }
 
-[dependencies.windows]
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "=0.31.1", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
+
+[target.'cfg(windows)'.dependencies]
+# Fuente de navegador (WebView2). Misma versión de `windows` que el resto.
+webview2-com = "=0.33.0"
+windows-core = "=0.58.0"
+# schannel >= 0.1.28 usa raw-dylib, que la toolchain GNU no enlaza bien sin dlltool.
+schannel = "=0.1.27"
+
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.58"
 features = [
     "Win32_Foundation",

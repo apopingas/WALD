@@ -2,25 +2,68 @@
 //! La imagen la leen ellos con `WALD-camara.dll` (el código está en `camara/`). Acá se deja esa DLL al
 //! lado de WALD y se anota en Windows, solo para este usuario y recién cuando se prende la cámara.
 
+#[cfg(windows)]
 #[path = "../camara/src/comun.rs"]
 mod comun;
+#[cfg(windows)]
 pub use comun::{Shared, FPS, H, W};
-#[cfg(test)]
+#[cfg(all(windows, test))]
 use comun::FRAME;
 
+#[cfg(not(windows))]
+pub const W: usize = 1280;
+#[cfg(not(windows))]
+pub const H: usize = 720;
+#[cfg(not(windows))]
+pub const FPS: i64 = 30;
+
+#[cfg(not(windows))]
+pub struct Shared;
+
+#[cfg(not(windows))]
+impl Shared {
+    pub fn open() -> anyhow::Result<Self> {
+        anyhow::bail!("cámara virtual aún no disponible en Linux (pendiente v4l2loopback)")
+    }
+    #[allow(dead_code)]
+    pub fn write(&self, _fill: impl FnOnce(&mut [u8])) {}
+    #[allow(dead_code)]
+    pub fn beat(&self) {}
+    #[allow(dead_code)]
+    pub fn watched(&self) -> bool {
+        false
+    }
+    #[allow(dead_code)]
+    pub fn off(&self) {}
+}
+
+#[cfg(not(windows))]
+pub fn install() -> anyhow::Result<()> {
+    anyhow::bail!("cámara virtual aún no disponible en Linux (pendiente v4l2loopback)")
+}
+
+#[cfg(windows)]
 use anyhow::{Context, Result};
+#[cfg(windows)]
 use std::path::Path;
+#[cfg(windows)]
 use windows::core::{HSTRING, PCWSTR};
+#[cfg(windows)]
 use windows::Win32::System::Registry::*;
 
+#[cfg(windows)]
 const DLL: &[u8] = include_bytes!("../assets/WALD-camara.dll");
+#[cfg(windows)]
 const FILE: &str = "WALD-camara.dll";
 /// El mismo número que `CLSID_CAMERA` en `camara/src/lib.rs`. No cambiarlo: los programas recuerdan
 /// por él qué cámara eligió cada uno. También está en `scripts/msi.py`, que lo borra al desinstalar.
+#[cfg(windows)]
 const CLSID: &str = "{7B1C5A52-3F0E-4D7A-9B64-57414C440001}";
 /// La lista de cámaras de Windows.
+#[cfg(windows)]
 const CAMERAS: &str = "{860BB310-5D01-11D0-BD3B-00A0C911CE86}";
 /// Descripción para esa lista: una salida de video NV12, que Windows no elige nunca por su cuenta.
+#[cfg(windows)]
 #[rustfmt::skip]
 const FILTER_DATA: [u8; 88] = [
     2, 0, 0, 0, 0, 0, 0x20, 0, 1, 0, 0, 0, 0, 0, 0, 0,
@@ -31,6 +74,7 @@ const FILTER_DATA: [u8; 88] = [
 ];
 
 /// Deja la cámara lista para que la encuentren los demás programas.
+#[cfg(windows)]
 pub fn install() -> Result<()> {
     let dll = crate::config::app_dir().join(FILE);
     put(&dll, DLL).context("no se pudo guardar la cámara al lado de WALD")?;
@@ -47,6 +91,7 @@ pub fn install() -> Result<()> {
 
 /// Pone el archivo si falta o si es de otra versión. Si un programa lo está usando, Windows no deja
 /// pisarlo, pero sí cambiarle el nombre: ese programa sigue con el anterior hasta que se cierre.
+#[cfg(windows)]
 fn put(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let old = path.with_extension("anterior");
     let _ = std::fs::remove_file(&old);
@@ -59,10 +104,12 @@ fn put(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::write(path, data)
 }
 
+#[cfg(windows)]
 fn text(s: &str) -> Vec<u8> {
     s.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect()
 }
 
+#[cfg(windows)]
 fn set(key: &str, name: Option<&str>, kind: REG_VALUE_TYPE, data: &[u8]) -> Result<()> {
     unsafe {
         let mut k = HKEY::default();
@@ -74,7 +121,7 @@ fn set(key: &str, name: Option<&str>, kind: REG_VALUE_TYPE, data: &[u8]) -> Resu
     }
 }
 
-#[cfg(test)]
+#[cfg(all(windows, test))]
 mod tests {
     use super::*;
 
